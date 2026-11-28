@@ -53,7 +53,7 @@ patch files.
     bash bootstrap.sh OWNER/REPO main feature
     bash bootstrap.sh --all-branches OWNER/REPO
 
-On macOS, check with `shasum -a 256 -c bootstrap.sh.sha256`. Either of the last two commands leaves every chosen branch ready to build on its next push, without merging anything (your local checkouts only need a normal `git pull`). See [Bootstrap and repository settings](docs/bootstrap.md) for its options. To do it by hand:
+On macOS, check with `shasum -a 256 -c bootstrap.sh.sha256`. On Windows, run all of these commands in Git Bash, which comes with [Git for Windows](https://gitforwindows.org); PowerShell and `cmd` cannot run the script. Either of the last two commands leaves every chosen branch ready to build on its next push, without merging anything (your local checkouts only need a normal `git pull`). See [Bootstrap and repository settings](docs/bootstrap.md) for its options. To do it by hand:
 
 ### 1. Add the Workflow to Each Branch You Want to Output
 

@@ -17,6 +17,7 @@ Options go before `OWNER/REPO`, and branch names go after it.
 
 The download is the whole installation: every release has one file, `bootstrap.sh`, with everything it needs written into it, and it needs only `bash` and `git` (plus `gh`, if you want it to open pull requests).
 The file has no executable bit, so run it with `bash bootstrap.sh`.
+On Windows, run it in Git Bash (it comes with Git for Windows, together with `curl` and `sha256sum`); PowerShell and `cmd` cannot run it. The action itself always runs on GitHub-hosted Linux runners, so this only concerns the machine where you run bootstrap.
 Each release also has `bootstrap.sh.sha256`. Download both files into one folder and run `sha256sum -c bootstrap.sh.sha256` (on macOS, `shasum -a 256 -c bootstrap.sh.sha256`) before you run the script.
 The `latest` link points to the newest release that is not a pre-release. To use an exact version, replace `latest/download` with `download/vX.Y.Z`.
 To skip the saved file, pipe the download into `bash`; everything after `--` goes to the script. This runs code that you have not checked, so use it only if you trust the network and GitHub:

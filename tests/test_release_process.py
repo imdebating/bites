@@ -44,3 +44,21 @@ def test_the_guides_say_the_workflow_creates_no_release_and_the_maintainer_does(
     for text in (HOW, TESTING):
         assert "Attach the files before you publish" in text or "only after both files are attached" in text
         assert "`main` publishes the release" not in text
+
+
+def commands():
+    """The non-comment lines of the rehearsal."""
+    return [line for line in REHEARSAL.splitlines() if not line.lstrip().startswith("#")]
+
+
+def test_the_rehearsal_also_publishes_a_release_from_a_tag_pushed_first():
+    text = "\n".join(commands())
+    # The tag is annotated and unsigned whatever the maintainer's tag.gpgSign says, and it exists before the draft.
+    assert "tag --no-sign -a" in text
+    assert text.index("tag --no-sign -a") < text.index("--verify-tag")
+    for line in commands():
+        assert not ("--verify-tag" in line and "--target" in line), line
+    # Afterwards the tag must be locked and the release attested.
+    for check in ("cannot be deleted after publishing", "cannot be moved after publishing", "gh release verify"):
+        assert check in text
+    assert "release_id2" in text and 'skip R5 "nothing was published"' in text

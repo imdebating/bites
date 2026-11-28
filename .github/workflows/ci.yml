@@ -22,3 +22,19 @@ jobs:
       - run: for f in scripts/*.sh; do bash -n "$f"; done
       - run: python -m pip install pytest
       - run: python -m pytest tests -q
+
+  # bootstrap.sh is the only part that runs on a user's own machine, and on Windows that means Git Bash
+  # (it comes with Git for Windows). The action itself runs on Linux runners only.
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: bash -n scripts/bootstrap.sh
+      - run: python -m pip install pytest
+      - run: python -m pytest tests/test_bootstrap*.py tests/test_release_artifact.py -q
