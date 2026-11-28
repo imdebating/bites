@@ -1,17 +1,10 @@
 {
-  "changed": {
-    "locales/strings.en.toml": {
-      "chars_after": 41128,
-      "chars_before": 0,
-      "parts_after": 2,
-      "parts_before": 0
-    }
-  },
+  "changed": {},
   "patches": [],
   "removed": [],
   "schema": 1,
   "source_branch": "release/1.7.0",
-  "source_commit": "54f17f2e49ee3bab3817c54d98703b2113bfdab0",
+  "source_commit": "1e97596bd0083e6e2328d74eb5251b7d56176027",
   "status": "ok",
-  "unchanged_bite": 0
+  "unchanged_bite": 1
 }
