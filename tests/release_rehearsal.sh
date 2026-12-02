@@ -12,7 +12,10 @@
 # files attached, publishes it, and creates the major tag. It checks what GitHub holds (the release
 # published, immutable, titled, latest, with its two files, and the tags v<VERSION> and v<MAJOR> on the
 # pushed commit), the downloaded bootstrap.sh (checksum, version, a dry run from an empty directory), and a
-# second run of the workflow, which must change nothing. A repository whose checks all pass is deleted;
+# second run of the workflow, which must change nothing. Last, it makes a second release, for the next
+# patch number with the same two files, the other way round: it pushes an annotated tag first, creates the
+# draft from that existing tag (--verify-tag, no --target), publishes it, and checks that the tag is locked
+# and that the release has a valid attestation. A repository whose checks all pass is deleted;
 # one with a failure is kept so you can look at it. Nothing is ever pushed to, or published in, any
 # repository but the scratch one.
 #
@@ -36,7 +39,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 usage() { sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 KEEP=0 IMM=1 IMMON=0 ALLOW_DIRTY=0 TIMEOUT=900 VIS="" RESULTS_FILE=release-rehearsal-results.md
-REJECT_FILE="" VERSION="" MAJOR="" TAG="" R="" PUSHED="" RUN1="" REL_ID="" WANT_TITLE=""
+REJECT_FILE="" VERSION="" MAJOR="" TAG="" TAG2="" R="" PUSHED="" RUN1="" REL_ID="" WANT_TITLE=""
 ARTIFACT=bootstrap-release-candidate   # the name that .github/workflows/release.yml gives the saved files
 
 parse_args() {
@@ -68,6 +71,7 @@ rehearsal_preflight() {
   [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION at HEAD must be a number such as 1.6.0, not '$VERSION'"
   MAJOR=v${VERSION%%.*}
   TAG=v$VERSION
+  TAG2=v${VERSION%.*}.$(( ${VERSION##*.} + 1 ))   # the next patch number, for the tag-first release
   if [ "$ALLOW_DIRTY" = 0 ] && [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
     die "uncommitted changes: only the committed code is rehearsed, so commit them or use --allow-dirty"
   fi
@@ -106,6 +110,17 @@ artifact_names() { gh api "repos/$R/actions/runs/$1/artifacts" --jq '[.artifacts
 release_ids() { gh api --paginate "repos/$R/releases" --jq '.[].id' 2>/dev/null; }  # every release, drafts included
 release_id() { gh api --paginate "repos/$R/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" 2>/dev/null | head -n 1; }
 release_field() { gh api "repos/$R/releases/$1" --jq "$2" 2>/dev/null; }  # ID JQ_FILTER: works for a draft too
+rel2() { gh api "repos/$R/releases/tags/$TAG2" --jq "$1" 2>/dev/null; }
+release_id2() { gh api --paginate "repos/$R/releases" --jq ".[] | select(.tag_name == \"$TAG2\") | .id" 2>/dev/null | head -n 1; }
+tag_commit() { git ls-remote --tags "$(url "$R")" "refs/tags/$1^{}" 2>/dev/null | cut -f1; }  # TAG: the commit an annotated tag points at
+attested() {  # TAG: the release has a valid attestation (it can take a moment to appear after publishing)
+  local i
+  for i in 1 2 3 4 5 6; do
+    gh release verify "$1" -R "$R" >/dev/null 2>&1 && return 0
+    sleep 5
+  done
+  return 1
+}
 
 # ---------- the repository ----------
 # Restrict the sourced suite's deletion helper to this invocation's exact repository.
@@ -249,6 +264,43 @@ scenario_again() {
   finish
 }
 
+scenario_tag_first() {
+  local dl=$WORK/candidate notes=$WORK/notes2.md src=$WORK/src id
+  begin R5 "a release made from an annotated tag that was pushed first"
+  printf '%s - rehearsal, tag first\n\nThis release was made by tests/release_rehearsal.sh on a scratch repository.\n' "$TAG2" > "$notes"
+  # --no-sign: a global tag.gpgSign=true would otherwise ask for a signature and a message.
+  assert "created an annotated tag $TAG2 on the pushed commit" \
+    git -C "$src" -c user.name="bites rehearsal" -c user.email="rehearsal@example.com" tag --no-sign -a -m "Rehearse $TAG2" "$TAG2" "$PUSHED"
+  assert "the tag is annotated" [ "$(git -C "$src" cat-file -t "$TAG2")" = tag ]
+  assert "pushed the tag $TAG2" git -C "$src" push --quiet origin "refs/tags/$TAG2"
+  assert "the tag on GitHub points at the pushed commit" [ "$(tag_commit "$TAG2")" = "$PUSHED" ]
+  assert "created a draft release from the existing tag" gh release create "$TAG2" "$dl/bootstrap.sh" "$dl/bootstrap.sh.sha256" \
+    -R "$R" --draft --verify-tag --title "$TAG2 - rehearsal, tag first" --notes-file "$notes"
+  id=$(release_id2)
+  assert "the release is a draft" [ "$(release_field "$id" .draft)" = true ]
+  assert "the draft has exactly bootstrap.sh and bootstrap.sh.sha256" \
+    [ "$(release_field "$id" '[.assets[].name] | sort | join(",")')" = "bootstrap.sh,bootstrap.sh.sha256" ]
+  assert "the draft left the tag on the pushed commit" [ "$(tag_commit "$TAG2")" = "$PUSHED" ]
+  assert "published the draft" gh api -X PATCH "repos/$R/releases/$id" -F draft=false -f make_latest=false
+  assert "the release is published" [ "$(rel2 .draft)" = false ]
+  assert "it has exactly bootstrap.sh and bootstrap.sh.sha256" [ "$(rel2 '[.assets[].name] | sort | join(",")')" = "bootstrap.sh,bootstrap.sh.sha256" ]
+  assert "the tag is still on the pushed commit" [ "$(tag_commit "$TAG2")" = "$PUSHED" ]
+  assert "it is not the latest release, as asked" [ "$(gh api "repos/$R/releases/latest" --jq .tag_name 2>/dev/null)" = "$TAG" ]
+  if [ "$IMMON" = 1 ]; then
+    assert "the release is immutable" [ "$(rel2 .immutable)" = true ]
+    assert "the tag cannot be deleted after publishing" not git -C "$src" push --quiet origin ":refs/tags/$TAG2"
+    assert "the tag cannot be moved after publishing" not git -C "$src" push --quiet -f origin "$PUSHED:refs/tags/$TAG2"
+    assert "the tag is unchanged after those attempts" [ "$(tag_commit "$TAG2")" = "$PUSHED" ]
+    if gh release verify --help >/dev/null 2>&1; then
+      assert "the release has a valid attestation" attested "$TAG2"
+      assert "bootstrap.sh matches the attested release" gh release verify-asset "$TAG2" "$dl/bootstrap.sh" -R "$R"
+    else
+      note "this gh has no release verify command, so the attestation was not checked"
+    fi
+  fi
+  finish
+}
+
 main() {
   local before
   parse_args "$@"
@@ -269,9 +321,11 @@ main() {
   if [ "$(rel .draft)" = false ]; then
     scenario_download
     scenario_again
+    scenario_tag_first
   else
     skip R3 "nothing was published"
     skip R4 "nothing was published"
+    skip R5 "nothing was published"
   fi
   if [ "$FAILCOUNT" -eq "$before" ] && [ "$KEEP" = 0 ]; then
     delete_repo "$R" && say "  deleted $R"

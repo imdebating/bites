@@ -1,0 +1,5 @@
+# Keep line endings as LF on every platform, so that a Windows checkout (Git for Windows defaults to
+# autocrlf) can still run the shell scripts and compare file contents byte for byte.
+* text=auto eol=lf
+*.webp binary
+*.gif binary
